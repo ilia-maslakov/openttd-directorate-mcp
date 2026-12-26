@@ -178,11 +178,11 @@ function D4_ListRoadAssets(company_id) {
 	return { ok = true, payload = { company_id = company_id, stations = stations, depots = depots, truncated = truncated, road_search_limit_hit = limit_hit } };
 }
 
-function D4_FindTruckGroup(launch_id) {
+function D4_FindTruckGroup(launch_id, vehicle_type = GSVehicle.VT_ROAD) {
 	local wanted = D4_TRUCK_GROUP_PREFIX + launch_id;
 	local groups = GSGroupList();
 	for (local g = groups.Begin(); !groups.IsEnd(); g = groups.Next()) {
-		if (GSGroup.GetVehicleType(g) == GSVehicle.VT_ROAD && GSGroup.GetName(g) == wanted) return g;
+		if (GSGroup.GetVehicleType(g) == vehicle_type && GSGroup.GetName(g) == wanted) return g;
 	}
 	return null;
 }
@@ -346,18 +346,18 @@ function D4_TruckStateName(v) {
 	return "unknown";
 }
 
-function D4_TruckStatus(company_id, params) {
+function D4_TruckStatus(company_id, params, vehicle_type = GSVehicle.VT_ROAD) {
 	local mode = GSCompanyMode(company_id);
 	if (!GSCompanyMode.IsValid()) return D4_TruckFail("invalid_company", company_id.tostring());
 	local ids = [];
 	if (D4_Has(params, "launch_id")) {
-		local group = typeof params.launch_id == "string" ? D4_FindTruckGroup(params.launch_id) : null;
+		local group = typeof params.launch_id == "string" ? D4_FindTruckGroup(params.launch_id, vehicle_type) : null;
 		if (group == null) return D4_TruckFail("launch_not_found", params.launch_id == null ? "" : params.launch_id.tostring());
 		ids = D4_GroupVehicleIds(group);
 	} else {
 		local list = GSVehicleList();
 		list.Sort(GSList.SORT_BY_ITEM, true);
-		for (local v = list.Begin(); !list.IsEnd(); v = list.Next()) if (GSVehicle.GetVehicleType(v) == GSVehicle.VT_ROAD) ids.append(v);
+		for (local v = list.Begin(); !list.IsEnd(); v = list.Next()) if (GSVehicle.GetVehicleType(v) == vehicle_type && GSVehicle.IsPrimaryVehicle(v)) ids.append(v);
 	}
 	local sold = [];
 	foreach (v, sample in D4_truck_samples) if (!GSVehicle.IsValidVehicle(v)) sold.append(v);

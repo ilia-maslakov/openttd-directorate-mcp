@@ -54,3 +54,14 @@ Called through the `execute` tool. They operate on roads, truck stops, and depot
 - `truck_status` `{ launch_id? }`: state, position, load, and profit of that launch, or of all the company's road vehicles. Warnings: `stopped`, `stopped_in_depot`, `crashed`, `queued_near_station`, and `not_moving` (no movement seen for 740 ticks across repeated status calls).
 
 One-way roads are not considered by the connection check. Engine check: `tests/integration/truck-fleet-engine-gate.mjs`.
+
+## Rail commands for player-built track
+
+Also called through `execute`. The player lays the track; these add stations, a depot, and a train. The three building commands only report the site and cost unless `dry_run` is `false`.
+
+- `build_station_on_track` `{ industry_id, cargo_label, role, platform_length?, dry_run? }`: finds straight track near the industry that covers it and supplies (`role: "source"`) or accepts (`"destination"`) the cargo, prefers a dead end, and places a one-platform station there. An existing station that already serves the industry is returned instead.
+- `build_depot_on_track` `{ station_id, dry_run? }`: places a depot beside connected straight track, two tiles clear of curves and stations, so its exit is not a 90-degree turn. An existing connected depot is returned instead.
+- `launch_train` `{ launch_id, cargo_label, source_station_id, destination_station_id, depot_tile, wagons?, dry_run? }`: checks that a train can get from depot to stations without a 90-degree turn, buys the strongest affordable engine and as many wagons as fit the platform, sets full-load/unload orders, and starts it. `launch_id` is idempotent, as for trucks.
+- `train_status` `{ launch_id? }`: same report as `truck_status`.
+
+Signals are not considered by the connection check, so use these for a line with a single train.

@@ -426,3 +426,15 @@ test("Truck commands are routed, bounded, and idempotent per launch id", () => {
   assert.ok(trucks.indexOf("D4_FindTruckGroup(params.launch_id)") < trucks.indexOf("BuildVehicleWithRefit"));
   assert.doesNotMatch(trucks, /GSRoad\.(Build|Remove)|DemolishTile/);
 });
+
+test("Rail commands on player-built track default to a dry run and never touch the track itself", () => {
+  const bridge = readFileSync(join(gameDir, "bridge.nut"), "utf8");
+  const main = readFileSync(join(gameDir, "main.nut"), "utf8");
+  const rail = readFileSync(join(gameDir, "rail_fleet.nut"), "utf8");
+  assert.match(main, /require\("rail_fleet\.nut"\)/);
+  for (const command of ["build_station_on_track", "build_depot_on_track", "launch_train", "train_status"]) assert.ok(bridge.includes(`payload.command == "${command}"`));
+  assert.match(rail, /dry_run = !D4_Has\(params, "dry_run"\) \|\| params\.dry_run/);
+  assert.equal(rail.match(/if \(request\.dry_run\) return/g)?.length, 3);
+  assert.match(rail, /if \(turn == -before\) continue;/);
+  assert.doesNotMatch(rail, /RemoveRailStation|ConvertRailType/);
+});

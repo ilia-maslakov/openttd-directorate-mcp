@@ -170,6 +170,13 @@ class DirectorateM4Bridge {
 			return D4_LaunchTrucks(payload.company_id, payload.params);
 		}
 		if (payload.command == "truck_status") return D4_TruckStatus(payload.company_id, D4_Has(payload, "params") && D4_IsTable(payload.params) ? payload.params : {});
+		if (payload.command == "build_station_on_track" || payload.command == "build_depot_on_track" || payload.command == "launch_train") {
+			if (!("params" in payload) || !D4_IsTable(payload.params)) return { ok = false, error = D4_Error("invalid_rail_request", "") };
+			if (payload.command == "build_station_on_track") return D4_BuildStationOnTrack(payload.company_id, payload.params);
+			if (payload.command == "build_depot_on_track") return D4_BuildDepotOnTrack(payload.company_id, payload.params);
+			return D4_LaunchTrain(payload.company_id, payload.params);
+		}
+		if (payload.command == "train_status") return D4_TruckStatus(payload.company_id, D4_Has(payload, "params") && D4_IsTable(payload.params) ? payload.params : {}, GSVehicle.VT_RAIL);
 		return { ok = false, error = D4_Error("unknown_command", payload.command) };
 	}
 
