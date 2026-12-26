@@ -9,6 +9,7 @@ require("build_program.nut");
 require("operation_journal.nut");
 require("plan_store.nut");
 require("route_registry.nut");
+require("truck_fleet.nut");
 require("bridge.nut");
 
 class OpenTTDDirectorate extends GSController {

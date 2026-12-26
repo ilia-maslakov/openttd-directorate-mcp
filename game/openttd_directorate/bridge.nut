@@ -164,6 +164,12 @@ class DirectorateM4Bridge {
 			local role = D4_Has(payload.params, "role") ? payload.params.role : "source";
 			return D4_SurveyStationSites(payload.company_id, payload.params.industry_id, role, payload.params.template, {}, policy);
 		}
+		if (payload.command == "list_road_assets") return D4_ListRoadAssets(payload.company_id);
+		if (payload.command == "launch_trucks") {
+			if (!("params" in payload) || !D4_IsTable(payload.params)) return { ok = false, error = D4_Error("invalid_truck_launch", "") };
+			return D4_LaunchTrucks(payload.company_id, payload.params);
+		}
+		if (payload.command == "truck_status") return D4_TruckStatus(payload.company_id, D4_Has(payload, "params") && D4_IsTable(payload.params) ? payload.params : {});
 		return { ok = false, error = D4_Error("unknown_command", payload.command) };
 	}
 

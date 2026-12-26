@@ -20,7 +20,7 @@ The MCP surface exposes:
 - `apply` — execute a compiled construction program;
 - `commission` — buy and configure the first vehicle for a route;
 - `verify` — prove topology, commissioning, and economic operation;
-- `execute` — issue explicitly allowed GameScript commands;
+- `execute` — issue explicitly allowed GameScript commands, including launching trucks on roads you built (see [`docs/gamescript-api.md`](docs/gamescript-api.md#truck-commands));
 - `chat` — send bounded in-game chat messages; and
 - `rcon` — perform explicitly authorized server administration.
 

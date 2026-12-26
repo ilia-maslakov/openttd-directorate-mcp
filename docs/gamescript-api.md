@@ -44,3 +44,13 @@ Pinned OpenTTD revision used for API recording: `308e75d74d5a0c9df88a7e9c254006c
 - Commissioning configures orders and vehicles only after topology and ownership checks.
 - Verification supports plan, operation, and route targets; economic success requires observed positive revenue.
 - Save/load preserves plans, operation journal entries, routes, and replay semantics within explicit bounds.
+
+## Truck commands
+
+Called through the `execute` tool. They operate on roads, truck stops, and depots that already exist; they never build or remove infrastructure.
+
+- `list_road_assets` (no params): the company's truck stations with supplied and accepted cargo, road depots, and a `road_network` number shared by assets that can reach one another.
+- `launch_trucks` `{ launch_id, cargo_label, count, source_station_id?, destination_station_id?, depot_tile? }`: checks cargo and road connection, buys 1-20 trucks, sets full-load/unload orders, and starts them. Omitted stations are chosen only when exactly one fits; the depot defaults to the nearest connected one. Trucks go into the vehicle group `DRCT <launch_id>`, so repeating a `launch_id` returns the existing trucks instead of buying again. Use a new `launch_id` to add trucks. A company loan may be taken; `loan_added` reports it.
+- `truck_status` `{ launch_id? }`: state, position, load, and profit of that launch, or of all the company's road vehicles. Warnings: `stopped`, `stopped_in_depot`, `crashed`, `queued_near_station`, and `not_moving` (no movement seen for 740 ticks across repeated status calls).
+
+One-way roads are not considered by the connection check. Engine check: `tests/integration/truck-fleet-engine-gate.mjs`.

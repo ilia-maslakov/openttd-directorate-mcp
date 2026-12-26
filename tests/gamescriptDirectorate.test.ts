@@ -414,3 +414,15 @@ test("TS contracts expose commission request and bounded verify schema", () => {
   assert.match(schemas, /verify requires exactly one of route_id, plan_id, or operation_id/);
   assert.match(schemas, /level: z\.enum\(\["topology", "commissioning", "economic"\]\)/);
 });
+
+test("Truck commands are routed, bounded, and idempotent per launch id", () => {
+  const bridge = readFileSync(join(gameDir, "bridge.nut"), "utf8");
+  const main = readFileSync(join(gameDir, "main.nut"), "utf8");
+  const trucks = readFileSync(join(gameDir, "truck_fleet.nut"), "utf8");
+  assert.match(main, /require\("truck_fleet\.nut"\)/);
+  for (const command of ["list_road_assets", "launch_trucks", "truck_status"]) assert.ok(bridge.includes(`payload.command == "${command}"`));
+  assert.match(trucks, /D4_TRUCK_MAX_COUNT <- 20/);
+  assert.match(trucks, /head >= D4_TRUCK_MAX_ROAD_TILES/);
+  assert.ok(trucks.indexOf("D4_FindTruckGroup(params.launch_id)") < trucks.indexOf("BuildVehicleWithRefit"));
+  assert.doesNotMatch(trucks, /GSRoad\.(Build|Remove)|DemolishTile/);
+});
