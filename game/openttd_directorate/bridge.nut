@@ -165,6 +165,10 @@ class DirectorateM4Bridge {
 			return D4_SurveyStationSites(payload.company_id, payload.params.industry_id, role, payload.params.template, {}, policy);
 		}
 		if (payload.command == "list_road_assets") return D4_ListRoadAssets(payload.company_id);
+		if (payload.command == "launch_buses") {
+			if (!("params" in payload) || !D4_IsTable(payload.params)) return { ok = false, error = D4_Error("invalid_bus_launch", "") };
+			return D4_LaunchBuses(payload.company_id, payload.params);
+		}
 		if (payload.command == "launch_trucks") {
 			if (!("params" in payload) || !D4_IsTable(payload.params)) return { ok = false, error = D4_Error("invalid_truck_launch", "") };
 			return D4_LaunchTrucks(payload.company_id, payload.params);
@@ -176,7 +180,62 @@ class DirectorateM4Bridge {
 			if (payload.command == "build_depot_on_track") return D4_BuildDepotOnTrack(payload.company_id, payload.params);
 			return D4_LaunchTrain(payload.company_id, payload.params);
 		}
+		if (payload.command == "build_station" || payload.command == "lay_track" || payload.command == "place_signal") {
+			if (!("params" in payload) || !D4_IsTable(payload.params)) return { ok = false, error = D4_Error("invalid_rail_request", "") };
+			if (payload.command == "place_signal") return D4_PlaceSignal(payload.company_id, payload.params);
+			return payload.command == "build_station" ? D4_BuildFreeStation(payload.company_id, payload.params) : D4_LayTrack(payload.company_id, payload.params);
+		}
+		if (payload.command == "set_train_route" || payload.command == "sell_train") {
+			if (!("params" in payload) || !D4_IsTable(payload.params)) return { ok = false, error = D4_Error("invalid_rail_request", "") };
+			return payload.command == "sell_train" ? D4_SellTrain(payload.company_id, payload.params) : D4_SetTrainRoute(payload.company_id, payload.params);
+		}
+		if (payload.command == "list_engines") return D4_ListEngines(payload.company_id, D4_Has(payload, "params") && D4_IsTable(payload.params) ? payload.params : {});
+		if (payload.command == "replace_engine") {
+			if (!("params" in payload) || !D4_IsTable(payload.params)) return { ok = false, error = D4_Error("invalid_replace_request", "") };
+			return D4_ReplaceEngine(payload.company_id, payload.params);
+		}
+		if (payload.command == "remove_track" || payload.command == "reverse_train" || payload.command == "skip_train_order" || payload.command == "add_wagons") {
+			if (!("params" in payload) || !D4_IsTable(payload.params)) return { ok = false, error = D4_Error("invalid_rail_request", "") };
+			if (payload.command == "remove_track") return D4_RemoveTrack(payload.company_id, payload.params);
+			if (payload.command == "add_wagons") return D4_AddWagons(payload.company_id, payload.params);
+			if (payload.command == "reverse_train") return D4_ReverseTrain(payload.company_id, payload.params);
+			return D4_SkipTrainOrder(payload.company_id, payload.params);
+		}
+		if (payload.command == "protect_line") {
+			if (!("params" in payload) || !D4_IsTable(payload.params)) return { ok = false, error = D4_Error("invalid_rail_request", "") };
+			return D4_ProtectLine(payload.company_id, payload.params);
+		}
 		if (payload.command == "train_status") return D4_TruckStatus(payload.company_id, D4_Has(payload, "params") && D4_IsTable(payload.params) ? payload.params : {}, GSVehicle.VT_RAIL);
+		if (payload.command == "replace_order_station" || payload.command == "remove_station" || payload.command == "set_full_load") {
+			if (!("params" in payload) || !D4_IsTable(payload.params)) return { ok = false, error = D4_Error("invalid_station_request", "") };
+			if (payload.command == "set_full_load") return D4_SetFullLoad(payload.company_id, payload.params);
+			return payload.command == "remove_station" ? D4_RemoveStation(payload.company_id, payload.params) : D4_ReplaceOrderStation(payload.company_id, payload.params);
+		}
+		if (payload.command == "list_airports") return D4_ListAirports(payload.company_id);
+		if (payload.command == "launch_aircraft") {
+			if (!("params" in payload) || !D4_IsTable(payload.params)) return { ok = false, error = D4_Error("invalid_aircraft_launch", "") };
+			return D4_LaunchAircraft(payload.company_id, payload.params);
+		}
+		if (payload.command == "aircraft_status") return D4_TruckStatus(payload.company_id, D4_Has(payload, "params") && D4_IsTable(payload.params) ? payload.params : {}, GSVehicle.VT_AIR);
+		if (payload.command == "list_docks") return D4_ListDocks(payload.company_id);
+		if (payload.command == "build_dock" || payload.command == "build_ship_depot" || payload.command == "launch_ships") {
+			if (!("params" in payload) || !D4_IsTable(payload.params)) return { ok = false, error = D4_Error("invalid_ship_request", "") };
+			if (payload.command == "build_dock") return D4_BuildDock(payload.company_id, payload.params);
+			return payload.command == "build_ship_depot" ? D4_BuildShipDepot(payload.company_id, payload.params) : D4_LaunchShips(payload.company_id, payload.params);
+		}
+		if (payload.command == "ship_status") return D4_TruckStatus(payload.company_id, D4_Has(payload, "params") && D4_IsTable(payload.params) ? payload.params : {}, GSVehicle.VT_WATER);
+		if (payload.command == "build_airport" || payload.command == "build_road_stop" || payload.command == "plant_trees" || payload.command == "level_land") {
+			if (!("params" in payload) || !D4_IsTable(payload.params)) return { ok = false, error = D4_Error("invalid_town_request", "") };
+			if (payload.command == "build_airport") return D4_BuildAirport(payload.company_id, payload.params);
+			if (payload.command == "build_road_stop") return D4_BuildRoadStop(payload.company_id, payload.params);
+			return payload.command == "plant_trees" ? D4_PlantTrees(payload.company_id, payload.params) : D4_LevelLand(payload.company_id, payload.params);
+		}
+		if (payload.command == "build_rail_bridge") {
+			if (!("params" in payload) || !D4_IsTable(payload.params)) return { ok = false, error = D4_Error("invalid_bridge_request", "") };
+			return D4_BuildRailBridge(payload.company_id, payload.params);
+		}
+		if (payload.command == "electrify_rail") return D4_ElectrifyRail(payload.company_id, D4_Has(payload, "params") && D4_IsTable(payload.params) ? payload.params : {});
+		if (payload.command == "list_subsidies") return D4_ListSubsidies();
 		return { ok = false, error = D4_Error("unknown_command", payload.command) };
 	}
 

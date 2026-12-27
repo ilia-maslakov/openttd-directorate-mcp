@@ -9,6 +9,7 @@ D4_TRUCK_MAX_LAUNCH_ID_LEN <- 24;
 D4_TRUCK_GROUP_PREFIX <- "DRCT ";
 D4_TRUCK_STALL_TICKS <- 740;
 D4_TRUCK_QUEUE_DISTANCE <- 8;
+D4_TRUCK_JAM_TICKS <- 6000;
 
 /* Last observed movement per vehicle. Session-only: a reload just restarts the clock. */
 D4_truck_samples <- {};
@@ -32,15 +33,15 @@ function D4_RoadTypeAt(tile) {
 	return null;
 }
 
-function D4_TruckStopTiles(station_id) {
+function D4_TruckStopTiles(station_id, stop_type) {
 	local out = [];
-	local tiles = GSTileList_StationType(station_id, GSStation.STATION_TRUCK_STOP);
+	local tiles = GSTileList_StationType(station_id, stop_type);
 	for (local t = tiles.Begin(); !tiles.IsEnd() && out.len() < 64; t = tiles.Next()) out.append(t);
 	return out;
 }
 
 function D4_StationSuppliesCargo(stop_tiles, cargo) {
-	local radius = GSStation.GetCoverageRadius(GSStation.STATION_TRUCK_STOP);
+	local radius = GSStation.GetCoverageRadius(D4_StopTypeAt(stop_tiles[0]));
 	foreach (tile in stop_tiles) if (GSTile.GetCargoProduction(tile, cargo, 1, 1, radius) > 0) return true;
 	return false;
 }
@@ -49,12 +50,16 @@ function D4_StationAcceptsCargo(station_id, cargo) {
 	return GSCargoList_StationAccepting(station_id).HasItem(cargo);
 }
 
-function D4_CompanyTruckStations() {
+function D4_StopTypeAt(tile) {
+	return GSStation.HasStationType(GSStation.GetStationID(tile), GSStation.STATION_TRUCK_STOP) ? GSStation.STATION_TRUCK_STOP : GSStation.STATION_BUS_STOP;
+}
+
+function D4_CompanyTruckStations(stop_type = GSStation.STATION_TRUCK_STOP) {
 	local out = [];
-	local stations = GSStationList(GSStation.STATION_TRUCK_STOP);
+	local stations = GSStationList(stop_type);
 	for (local id = stations.Begin(); !stations.IsEnd(); id = stations.Next()) {
-		local tiles = D4_TruckStopTiles(id);
-		if (tiles.len() > 0) out.append({ station_id = id, tiles = tiles });
+		local tiles = D4_TruckStopTiles(id, stop_type);
+		if (tiles.len() > 0) out.append({ station_id = id, tiles = tiles, stop_type = stop_type });
 	}
 	return out;
 }
@@ -114,7 +119,7 @@ function D4_TileSet(tiles) {
 }
 
 function D4_NearbyIndustries(stop_tiles) {
-	local radius = GSStation.GetCoverageRadius(GSStation.STATION_TRUCK_STOP);
+	local radius = GSStation.GetCoverageRadius(D4_StopTypeAt(stop_tiles[0]));
 	local seen = {};
 	local out = [];
 	foreach (tile in stop_tiles) {
@@ -136,6 +141,7 @@ function D4_ListRoadAssets(company_id) {
 	if (!GSCompanyMode.IsValid()) return D4_TruckFail("invalid_company", company_id.tostring());
 	if (!D4_SelectRoadType()) return D4_TruckFail("road_type_unavailable", "");
 	local all_stations = D4_CompanyTruckStations();
+	foreach (station in D4_CompanyTruckStations(GSStation.STATION_BUS_STOP)) all_stations.append(station);
 	local all_depots = D4_CompanyRoadDepots();
 	local truncated = all_stations.len() > D4_TRUCK_MAX_ASSETS || all_depots.len() > D4_TRUCK_MAX_ASSETS;
 	local assets = [];
@@ -150,7 +156,7 @@ function D4_ListRoadAssets(company_id) {
 			if (D4_StationSuppliesCargo(station.tiles, c)) supplies.append(D4_SafeCargoLabel(c));
 			if (D4_StationAcceptsCargo(station.station_id, c)) accepts.append(D4_SafeCargoLabel(c));
 		}
-		local row = { station_id = station.station_id, name = GSBaseStation.GetName(station.station_id), location = D4_FromTile(station.tiles[0]), truck_stops = station.tiles.len(), supplies = supplies, accepts = accepts, industries = D4_NearbyIndustries(station.tiles), road_network = null };
+		local row = { station_id = station.station_id, name = GSBaseStation.GetName(station.station_id), location = D4_FromTile(station.tiles[0]), stop_type = station.stop_type == GSStation.STATION_BUS_STOP ? "bus" : "truck", truck_stops = station.tiles.len(), supplies = supplies, accepts = accepts, industries = D4_NearbyIndustries(station.tiles), road_network = null };
 		stations.append(row);
 		assets.append({ row = row, tiles = station.tiles });
 	}
@@ -227,7 +233,16 @@ function D4_FindTruckEngine(cargo, road_type, needs_rigid) {
 	return best;
 }
 
-function D4_LaunchTrucks(company_id, params) {
+/* Buses shuttle between two stops that both supply and accept passengers. */
+function D4_LaunchBuses(company_id, params) {
+	foreach (key in ["source_station_id", "destination_station_id"]) if (!D4_Has(params, key)) return D4_TruckFail("missing_field", key);
+	if (D4_Has(params, "cargo_label")) return D4_TruckFail("invalid_launch_field", "cargo_label");
+	local request = { cargo_label = "PASS" };
+	foreach (key, value in params) request[key] <- value;
+	return D4_LaunchTrucks(company_id, request, GSStation.STATION_BUS_STOP);
+}
+
+function D4_LaunchTrucks(company_id, params, stop_type = GSStation.STATION_TRUCK_STOP) {
 	foreach (key, value in params) {
 		if (key != "launch_id" && key != "cargo_label" && key != "count" && key != "source_station_id" && key != "destination_station_id" && key != "depot_tile") return D4_TruckFail("invalid_launch_field", key);
 	}
@@ -248,13 +263,19 @@ function D4_LaunchTrucks(company_id, params) {
 
 	local source_id = D4_Has(params, "source_station_id") ? params.source_station_id : null;
 	local destination_id = D4_Has(params, "destination_station_id") ? params.destination_station_id : null;
-	local stations = D4_CompanyTruckStations();
+	local stations = D4_CompanyTruckStations(stop_type);
 	local source_pick = D4_PickTruckStation(stations, source_id, "source", cargo, destination_id);
 	if (!source_pick.ok) return source_pick;
 	local source = source_pick.station;
 	local destination_pick = D4_PickTruckStation(stations, destination_id, "destination", cargo, source.station_id);
 	if (!destination_pick.ok) return destination_pick;
 	local destination = destination_pick.station;
+	if (stop_type == GSStation.STATION_BUS_STOP) {
+		local back = D4_PickTruckStation(stations, destination.station_id, "source", cargo, null);
+		if (!back.ok) return back;
+		back = D4_PickTruckStation(stations, source.station_id, "destination", cargo, null);
+		if (!back.ok) return back;
+	}
 	if (source.station_id == destination.station_id) return D4_TruckFail("same_station", source.station_id.tostring());
 
 	local depots = D4_CompanyRoadDepots();
@@ -290,8 +311,10 @@ function D4_LaunchTrucks(company_id, params) {
 	if (!GSVehicle.IsValidVehicle(leader)) failure = D4_Error("vehicle_build_failed", GSError.GetLastErrorString());
 	else {
 		local non_stop = GSOrder.OF_NON_STOP_INTERMEDIATE;
+		local load = stop_type == GSStation.STATION_BUS_STOP ? non_stop : GSOrder.OF_FULL_LOAD_ANY | non_stop;
+		local unload = stop_type == GSStation.STATION_BUS_STOP ? non_stop : GSOrder.OF_UNLOAD | GSOrder.OF_NO_LOAD | non_stop;
 		if (GSVehicle.GetCapacity(leader, cargo) < 1) failure = D4_Error("vehicle_refit_failed", params.cargo_label);
-		else if (!GSOrder.AppendOrder(leader, source.tiles[0], GSOrder.OF_FULL_LOAD_ANY | non_stop) || !GSOrder.AppendOrder(leader, destination.tiles[0], GSOrder.OF_UNLOAD | GSOrder.OF_NO_LOAD | non_stop)) failure = D4_Error("append_order_failed", GSError.GetLastErrorString());
+		else if (!GSOrder.AppendOrder(leader, source.tiles[0], load) || !GSOrder.AppendOrder(leader, destination.tiles[0], unload)) failure = D4_Error("append_order_failed", GSError.GetLastErrorString());
 		else if (!GSGroup.MoveVehicle(group, leader)) failure = D4_Error("group_move_failed", GSError.GetLastErrorString());
 		if (failure != null) GSVehicle.SellVehicle(leader);
 		else vehicles.append(leader);
@@ -385,7 +408,7 @@ function D4_TruckStatus(company_id, params, vehicle_type = GSVehicle.VT_ROAD) {
 		else if ((state == "running" || state == "in_depot") && still >= D4_TRUCK_STALL_TICKS) {
 			/* Standing next to the stop it is heading for is an ordinary loading queue. */
 			local target = GSOrder.GetOrderDestination(v, GSOrder.ORDER_CURRENT);
-			warning = GSMap.IsValidTile(target) && GSMap.DistanceManhattan(tile, target) <= D4_TRUCK_QUEUE_DISTANCE ? "queued_near_station" : "not_moving";
+			warning = GSMap.IsValidTile(target) && GSMap.DistanceManhattan(tile, target) <= D4_TRUCK_QUEUE_DISTANCE ? (still >= D4_TRUCK_JAM_TICKS ? "jammed_at_station" : "queued_near_station") : "not_moving";
 		}
 		rows.append({ vehicle_id = v, name = GSVehicle.GetName(v), state = state, location = D4_FromTile(tile), speed = GSVehicle.GetCurrentSpeed(v), cargo = cargo, profit_this_year = GSVehicle.GetProfitThisYear(v), profit_last_year = GSVehicle.GetProfitLastYear(v), ticks_at_location = still, warning = warning });
 	}

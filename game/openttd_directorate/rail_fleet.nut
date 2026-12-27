@@ -4,6 +4,7 @@
 D4_RAIL_MAX_STATES <- 20000;
 D4_RAIL_MAX_PLATFORM <- 7;
 D4_RAIL_MAX_WAGONS <- 20;
+D4_RAIL_DEPOT_NEAR <- 40;
 D4_RAIL_DEPOT_CLEARANCE <- 2;
 
 function D4_RailAxis(offset) {
@@ -12,6 +13,20 @@ function D4_RailAxis(offset) {
 
 function D4_IsOwnTrack(tile, company_id) {
 	return GSMap.IsValidTile(tile) && GSRail.IsRailTile(tile) && GSTile.GetOwner(tile) == company_id;
+}
+
+/* The near end of a rail bridge or tunnel; IsRailTile does not cover these. */
+function D4_IsOwnRailSpan(tile, company_id) {
+	return GSMap.IsValidTile(tile) && (GSBridge.IsBridgeTile(tile) || GSTunnel.IsTunnelTile(tile)) && GSTile.HasTransportType(tile, GSTile.TRANSPORT_RAIL) && GSTile.GetOwner(tile) == company_id;
+}
+
+/* Neighbouring track only counts when one of its pieces starts at the shared edge. */
+function D4_CanEnterTrack(from, tile, company_id) {
+	if (!D4_IsOwnTrack(tile, company_id)) return false;
+	local move = tile - from;
+	local side = abs(move) == 1 ? GSMap.GetMapSizeX() : 1;
+	foreach (turn in [move, side, -side]) if (GSRail.AreTilesConnected(from, tile, tile + turn)) return true;
+	return false;
 }
 
 /* Plain own track with exactly one straight piece along the axis. */
@@ -50,10 +65,9 @@ function D4_RailReach(company_id, starts, stop_tiles = null) {
 			local other = GSBridge.IsBridgeTile(tile) ? GSBridge.GetOtherBridgeEnd(tile) : GSTunnel.GetOtherTunnelEnd(tile);
 			local span = other - tile;
 			local along = abs(span) < width ? (span > 0 ? 1 : -1) : (span > 0 ? width : -width);
-			if (along == move) {
-				queue.append([other + move, move, move, distance + GSMap.DistanceManhattan(tile, other) + 1]);
-				continue;
-			}
+			local beyond = other + move;
+			if (along == move && (D4_IsOwnTrack(beyond, company_id) || D4_IsOwnRailSpan(beyond, company_id))) queue.append([beyond, move, move, distance + GSMap.DistanceManhattan(tile, other) + 1]);
+			continue;
 		}
 		local side = abs(move) == 1 ? width : 1;
 		foreach (turn in [move, side, -side]) {
@@ -63,7 +77,7 @@ function D4_RailReach(company_id, starts, stop_tiles = null) {
 			if (GSTile.GetOwner(next) != company_id) continue;
 			if (GSRail.IsRailDepotTile(next)) {
 				if (GSRail.GetRailDepotFrontTile(next) != tile) continue;
-			} else if (!D4_IsOwnTrack(next, company_id)) continue;
+			} else if (!D4_IsOwnRailSpan(next, company_id) && !D4_CanEnterTrack(tile, next, company_id)) continue;
 			queue.append([next, turn, move, distance + 1]);
 		}
 	}
@@ -147,7 +161,7 @@ function D4_FindStationRuns(company_id, industry_id, cargo, role, length) {
 }
 
 function D4_BuildStationOnTrack(company_id, params) {
-	local request = D4_ParseRailRequest(company_id, params, { industry_id = "integer", cargo_label = "string", role = "string", platform_length = "integer", dry_run = "bool" });
+	local request = D4_ParseRailRequest(company_id, params, { industry_id = "integer", cargo_label = "string", role = "string", platform_length = "integer", connected_station_id = "integer", dry_run = "bool" });
 	if (!request.ok) return request;
 	foreach (key in ["industry_id", "cargo_label", "role"]) if (!D4_Has(params, key)) return D4_TruckFail("missing_field", key);
 	if (params.role != "source" && params.role != "destination") return D4_TruckFail("invalid_role", params.role);
@@ -160,12 +174,29 @@ function D4_BuildStationOnTrack(company_id, params) {
 	if (!GSCompanyMode.IsValid()) return D4_TruckFail("invalid_company", company_id.tostring());
 
 	local radius = GSStation.GetCoverageRadius(GSStation.STATION_TRAIN);
+	/* An industry may be served by several separate lines; stay on the requested one. */
+	local line = null;
+	if (D4_Has(params, "connected_station_id")) {
+		foreach (station in D4_CompanyTrainStations()) if (station.station_id == params.connected_station_id) line = D4_RailReach(company_id, D4_StationStarts(station.tiles));
+		if (line == null) return D4_TruckFail("train_station_not_found", params.connected_station_id.tostring());
+	}
 	foreach (station in D4_CompanyTrainStations()) foreach (tile in station.tiles) {
+		if (line != null && (station.station_id == params.connected_station_id || !(tile in line))) continue;
 		if (D4_IndustryTilesInCatchment(tile, 1, 1, radius, params.industry_id) > 0 && D4_ServesCargo(tile, 1, 1, radius, cargo, params.role)) {
 			return { ok = true, payload = { already_exists = true, station_id = station.station_id, name = GSBaseStation.GetName(station.station_id), location = D4_FromTile(tile) } };
 		}
 	}
 	local runs = D4_FindStationRuns(company_id, params.industry_id, cargo, params.role, length);
+	if (line != null) {
+		local connected = [];
+		foreach (run in runs) if (run.origin in line) connected.append(run);
+		if (connected.len() == 0) {
+			local far = null;
+			foreach (tile, distance in line) if (far == null || distance > line[far]) far = tile;
+			return D4_TruckFail("no_straight_track_on_line", "the connected line gives no site near the industry", { line_farthest_point = D4_FromTile(far), line_length = line[far], unconnected_sites = runs.len(), unconnected_site = runs.len() > 0 ? D4_FromTile(runs[0].origin) : null });
+		}
+		runs = connected;
+	}
 	if (runs.len() == 0) return D4_TruckFail("no_straight_track_in_range", "need " + length + " straight tiles near the industry");
 	local chosen = null;
 	local cost = 0;
@@ -206,7 +237,8 @@ function D4_BuildDepotOnTrack(company_id, params) {
 	local width = GSMap.GetMapSizeX();
 	local sites = [];
 	foreach (tile, distance in reached) {
-		if (GSRail.IsRailDepotTile(tile) && D4_DepotReaches(company_id, tile, station.tiles)) return { ok = true, payload = { already_exists = true, depot_tile = tile, location = D4_FromTile(tile) } };
+		/* On a large network the only depot may be far down another line, so it does not count. */
+		if (GSRail.IsRailDepotTile(tile) && distance <= D4_RAIL_DEPOT_NEAR && D4_DepotReaches(company_id, tile, station.tiles)) return { ok = true, payload = { already_exists = true, depot_tile = tile, location = D4_FromTile(tile) } };
 		if (GSTile.GetSlope(tile) != GSTile.SLOPE_FLAT) continue;
 		foreach (step in [1, width]) {
 			local axis = D4_RailAxis(step);
@@ -255,12 +287,20 @@ function D4_DepotReaches(company_id, depot, tiles) {
 	return false;
 }
 
-function D4_FindTrainEngine(cargo, rail_type, budget) {
+function D4_ListHas(list, value) {
+	foreach (item in list) if (item == value) return true;
+	return false;
+}
+
+function D4_FindTrainEngine(cargo, rail_types, budget) {
 	local best = null;
 	local best_score = 0;
 	local list = GSEngineList(GSVehicle.VT_RAIL);
 	for (local e = list.Begin(); !list.IsEnd(); e = list.Next()) {
-		if (!GSEngine.IsBuildable(e) || GSEngine.IsWagon(e) || !GSEngine.CanRunOnRail(e, rail_type) || !GSEngine.HasPowerOnRail(e, rail_type)) continue;
+		if (!GSEngine.IsBuildable(e) || GSEngine.IsWagon(e)) continue;
+		local powered = true;
+		foreach (rail_type in rail_types) if (!GSEngine.CanRunOnRail(e, rail_type) || !GSEngine.HasPowerOnRail(e, rail_type)) powered = false;
+		if (!powered) continue;
 		if (!GSEngine.CanPullCargo(e, cargo) || GSEngine.GetPrice(e) > budget) continue;
 		local score = GSEngine.GetMaxSpeed(e) * GSEngine.GetPower(e);
 		if (score > best_score) { best = e; best_score = score; }
@@ -299,8 +339,93 @@ function D4_PlatformLength(tiles) {
 	return GSRail.GetRailTracks(min) == GSRail.RAILTRACK_NE_SW ? D4_FromTile(max).x - D4_FromTile(min).x + 1 : D4_FromTile(max).y - D4_FromTile(min).y + 1;
 }
 
+/* Every station whose line touches the given one, directly or through a third. */
+function D4_NetworkStations(company_id, stations, station_id) {
+	local reach = {};
+	foreach (station in stations) reach[station.station_id] <- D4_RailReach(company_id, D4_StationStarts(station.tiles));
+	if (!(station_id in reach)) return null;
+	local members = {};
+	members[station_id] <- true;
+	local queue = [station_id];
+	for (local head = 0; head < queue.len(); head++) foreach (station in stations) {
+		if (station.station_id in members) continue;
+		foreach (tile, distance in reach[station.station_id]) {
+			if (!(tile in reach[queue[head]])) continue;
+			members[station.station_id] <- true;
+			queue.append(station.station_id);
+			break;
+		}
+	}
+	local out = [];
+	foreach (station in stations) if (station.station_id in members) out.append(station);
+	return out;
+}
+
+/* A path signal just outside each platform end, facing the platform, makes every train
+ * wait in its station until the whole way to a free platform is reserved. */
+function D4_PlatformSignals(company_id, stations) {
+	local result = { missing = [], present = 0, junction_at_platform = [] };
+	local width = GSMap.GetMapSizeX();
+	foreach (station in stations) {
+		local own = D4_TileSet(station.tiles);
+		foreach (tile in station.tiles) {
+			local step = GSRail.GetRailTracks(tile) == GSRail.RAILTRACK_NE_SW ? 1 : width;
+			foreach (move in [step, -step]) {
+				local outside = tile + move;
+				if (outside in own || !D4_CanEnterTrack(tile, outside, company_id)) continue;
+				local tracks = GSRail.GetRailTracks(outside);
+				local single = (tracks & (tracks - 1)) == 0;
+				if (!single || GSRail.IsRailStationTile(outside) || GSRoad.IsRoadTile(outside)) { result.junction_at_platform.append(D4_FromTile(outside)); continue; }
+				local type = GSRail.GetSignalType(outside, tile);
+				if (type == GSRail.SIGNALTYPE_PBS || type == GSRail.SIGNALTYPE_PBS_ONEWAY) result.present++;
+				else result.missing.append({ tile = outside, front = tile });
+			}
+		}
+	}
+	return result;
+}
+
+function D4_ProtectLine(company_id, params) {
+	local request = D4_ParseRailRequest(company_id, params, { station_id = "integer", dry_run = "bool" });
+	if (!request.ok) return request;
+	if (!D4_Has(params, "station_id")) return D4_TruckFail("missing_field", "station_id");
+	local mode = GSCompanyMode(company_id);
+	if (!GSCompanyMode.IsValid()) return D4_TruckFail("invalid_company", company_id.tostring());
+	local network = D4_NetworkStations(company_id, D4_CompanyTrainStations(), params.station_id);
+	if (network == null) return D4_TruckFail("train_station_not_found", params.station_id.tostring());
+	local names = [];
+	foreach (station in network) names.append({ station_id = station.station_id, name = GSBaseStation.GetName(station.station_id), location = D4_FromTile(station.tiles[0]) });
+	local signals = D4_PlatformSignals(company_id, network);
+	local payload = { stations = names, signals_missing = signals.missing.len(), signals_present = signals.present, junction_at_platform = signals.junction_at_platform, built = 0 };
+	if (request.dry_run) return { ok = true, payload = payload };
+	local failed = [];
+	foreach (site in signals.missing) {
+		GSRail.SetCurrentRailType(GSRail.GetRailType(site.tile));
+		if (GSRail.BuildSignal(site.tile, site.front, GSRail.SIGNALTYPE_PBS)) payload.built++;
+		else failed.append({ location = D4_FromTile(site.tile), reason = GSError.GetLastErrorString() });
+	}
+	if (failed.len() > 0) return D4_TruckFail("signal_build_failed", failed.len().tostring(), { stations = names, built = payload.built, failed = failed });
+	return { ok = true, payload = payload };
+}
+
+/* Tiles this line shares with other stations' lines, level crossings of track included.
+ * Without signals two trains there can collide. */
+function D4_SharedTrack(company_id, stations, source, destination) {
+	local own = D4_RailReach(company_id, D4_StationStarts(source.tiles));
+	local shared = [];
+	foreach (station in stations) {
+		if (station.station_id == source.station_id || station.station_id == destination.station_id) continue;
+		foreach (tile, distance in D4_RailReach(company_id, D4_StationStarts(station.tiles))) {
+			if (!(tile in own)) continue;
+			shared.append({ station_id = station.station_id, name = GSBaseStation.GetName(station.station_id), location = D4_FromTile(tile) });
+			break;
+		}
+	}
+	return shared;
+}
+
 function D4_LaunchTrain(company_id, params) {
-	local request = D4_ParseRailRequest(company_id, params, { launch_id = "string", cargo_label = "string", source_station_id = "integer", destination_station_id = "integer", depot_tile = "integer", wagons = "integer", dry_run = "bool" });
+	local request = D4_ParseRailRequest(company_id, params, { launch_id = "string", cargo_label = "string", source_station_id = "integer", destination_station_id = "integer", depot_tile = "integer", via_station_id = "integer", wagons = "integer", allow_shared_track = "bool", dry_run = "bool" });
 	if (!request.ok) return request;
 	foreach (key in ["launch_id", "cargo_label", "source_station_id", "destination_station_id", "depot_tile"]) if (!D4_Has(params, key)) return D4_TruckFail("missing_field", key);
 	if (!D4_IsSafeIdentifier(params.launch_id, D4_TRUCK_MAX_LAUNCH_ID_LEN)) return D4_TruckFail("invalid_launch_id", "1-24 safe characters required");
@@ -321,6 +446,12 @@ function D4_LaunchTrain(company_id, params) {
 	source = source.station;
 	destination = destination.station;
 	if (source.station_id == destination.station_id) return D4_TruckFail("same_station", source.station_id.tostring());
+	local via = null;
+	if (D4_Has(params, "via_station_id")) {
+		local middle = D4_PickTrainStation(stations, params.via_station_id, "destination", cargo);
+		if (!middle.ok) return middle;
+		via = middle.station;
+	}
 	local depot = params.depot_tile;
 	if (!GSMap.IsValidTile(depot) || !GSRail.IsRailDepotTile(depot) || GSTile.GetOwner(depot) != company_id) return D4_TruckFail("rail_depot_not_found", depot.tostring());
 	if (!D4_DepotReaches(company_id, depot, source.tiles)) return D4_TruckFail("depot_not_connected", depot.tostring());
@@ -328,6 +459,13 @@ function D4_LaunchTrain(company_id, params) {
 	local distance = null;
 	foreach (tile in destination.tiles) if (tile in reached) distance = reached[tile];
 	if (distance == null) return D4_TruckFail("stations_not_connected", "no route without a gap or a 90-degree turn");
+
+	/* Comparing every line is slow on a large network, so it is skipped when sharing is allowed anyway. */
+	local shared = D4_Has(params, "allow_shared_track") && params.allow_shared_track ? [] : D4_SharedTrack(company_id, stations, source, destination);
+	if (shared.len() > 0) {
+		local signals = D4_PlatformSignals(company_id, D4_NetworkStations(company_id, stations, source.station_id));
+		if (signals.missing.len() > 0 || signals.present == 0) return D4_TruckFail("shared_track", "line meets another line; run protect_line first", { shared_with = shared });
+	}
 
 	local rail_type = GSRail.GetRailType(depot);
 	local wagon = D4_FindWagonEngine(cargo, rail_type);
@@ -340,7 +478,10 @@ function D4_LaunchTrain(company_id, params) {
 	if (estimate > wanted) estimate = wanted;
 	local funds = GSCompany.GetBankBalance(company_id) + GSCompany.GetMaxLoanAmount() - GSCompany.GetLoanAmount();
 	local wagon_cost = GSEngine.GetPrice(wagon) * estimate;
-	local engine = D4_FindTrainEngine(cargo, rail_type, funds - wagon_cost);
+	/* An electric engine must have power at both stations, not only in the depot. */
+	local route_types = [rail_type];
+	foreach (tiles in [source.tiles, destination.tiles]) foreach (tile in tiles) if (!D4_ListHas(route_types, GSRail.GetRailType(tile))) route_types.append(GSRail.GetRailType(tile));
+	local engine = D4_FindTrainEngine(cargo, route_types, funds - wagon_cost);
 	if (engine == null) return D4_TruckFail("no_affordable_engine", (funds - wagon_cost).tostring());
 	local cost = GSEngine.GetPrice(engine) + wagon_cost;
 	local payload = { launch_id = params.launch_id, replayed = false, started = false, engine = GSEngine.GetName(engine), wagon = GSEngine.GetName(wagon), wagons = estimate, cost = cost, rail_distance = distance, max_speed = GSEngine.GetMaxSpeed(engine), balance = GSCompany.GetBankBalance(company_id) };
@@ -367,7 +508,15 @@ function D4_LaunchTrain(company_id, params) {
 	if (failure == null && GSEngine.GetCargoType(wagon) != cargo && !GSVehicle.RefitVehicle(train, cargo)) failure = D4_Error("refit_failed", GSError.GetLastErrorString());
 	if (failure == null && GSVehicle.GetCapacity(train, cargo) < 1) failure = D4_Error("no_capacity", params.cargo_label);
 	local non_stop = GSOrder.OF_NON_STOP_INTERMEDIATE;
-	if (failure == null && (!GSOrder.AppendOrder(train, source.tiles[0], GSOrder.OF_FULL_LOAD_ANY | non_stop) || !GSOrder.AppendOrder(train, destination.tiles[0], GSOrder.OF_UNLOAD | GSOrder.OF_NO_LOAD | non_stop))) failure = D4_Error("append_order_failed", GSError.GetLastErrorString());
+	/* Passengers and mail travel both ways, and waiting for a full load would only hold the platform. */
+	local both_ways = params.cargo_label == "PASS" || params.cargo_label == "MAIL";
+	local load = both_ways ? non_stop : GSOrder.OF_FULL_LOAD_ANY | non_stop;
+	local unload = both_ways ? non_stop : GSOrder.OF_UNLOAD | GSOrder.OF_NO_LOAD | non_stop;
+	local stops = [[source.tiles[0], load]];
+	if (via != null) stops.append([via.tiles[0], non_stop]);
+	stops.append([destination.tiles[0], unload]);
+	if (via != null) stops.append([via.tiles[0], non_stop]);
+	foreach (stop in stops) if (failure == null && !GSOrder.AppendOrder(train, stop[0], stop[1])) failure = D4_Error("append_order_failed", GSError.GetLastErrorString());
 	local group = null;
 	if (failure == null) {
 		group = GSGroup.CreateGroup(GSVehicle.VT_RAIL, GSGroup.GROUP_INVALID);

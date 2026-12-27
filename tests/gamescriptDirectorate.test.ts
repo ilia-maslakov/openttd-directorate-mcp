@@ -420,7 +420,7 @@ test("Truck commands are routed, bounded, and idempotent per launch id", () => {
   const main = readFileSync(join(gameDir, "main.nut"), "utf8");
   const trucks = readFileSync(join(gameDir, "truck_fleet.nut"), "utf8");
   assert.match(main, /require\("truck_fleet\.nut"\)/);
-  for (const command of ["list_road_assets", "launch_trucks", "truck_status"]) assert.ok(bridge.includes(`payload.command == "${command}"`));
+  for (const command of ["list_road_assets", "launch_trucks", "launch_buses", "truck_status"]) assert.ok(bridge.includes(`payload.command == "${command}"`));
   assert.match(trucks, /D4_TRUCK_MAX_COUNT <- 20/);
   assert.match(trucks, /head >= D4_TRUCK_MAX_ROAD_TILES/);
   assert.ok(trucks.indexOf("D4_FindTruckGroup(params.launch_id)") < trucks.indexOf("BuildVehicleWithRefit"));
@@ -432,9 +432,41 @@ test("Rail commands on player-built track default to a dry run and never touch t
   const main = readFileSync(join(gameDir, "main.nut"), "utf8");
   const rail = readFileSync(join(gameDir, "rail_fleet.nut"), "utf8");
   assert.match(main, /require\("rail_fleet\.nut"\)/);
-  for (const command of ["build_station_on_track", "build_depot_on_track", "launch_train", "train_status"]) assert.ok(bridge.includes(`payload.command == "${command}"`));
+  for (const command of ["build_station_on_track", "build_depot_on_track", "launch_train", "protect_line", "build_station", "lay_track", "place_signal", "remove_track", "reverse_train", "skip_train_order", "add_wagons", "list_engines", "replace_engine", "set_train_route", "sell_train", "train_status"]) assert.ok(bridge.includes(`payload.command == "${command}"`));
   assert.match(rail, /dry_run = !D4_Has\(params, "dry_run"\) \|\| params\.dry_run/);
-  assert.equal(rail.match(/if \(request\.dry_run\) return/g)?.length, 3);
+  assert.equal(rail.match(/if \(request\.dry_run\) return/g)?.length, 4);
   assert.match(rail, /if \(turn == -before\) continue;/);
   assert.doesNotMatch(rail, /RemoveRailStation|ConvertRailType/);
+});
+
+test("Aircraft commands are routed and keep large planes off short runways", () => {
+  const bridge = readFileSync(join(gameDir, "bridge.nut"), "utf8");
+  const air = readFileSync(join(gameDir, "air_fleet.nut"), "utf8");
+  for (const command of ["list_airports", "launch_aircraft", "aircraft_status", "list_docks", "build_dock", "build_ship_depot", "launch_ships", "ship_status"]) assert.ok(bridge.includes(`payload.command == "${command}"`));
+  assert.match(air, /small_only && GSEngine\.GetPlaneType\(e\) == GSAirport\.PT_BIG_PLANE/);
+  assert.ok(air.indexOf("if (request.dry_run) return") < air.indexOf("GSVehicle.BuildVehicle"));
+});
+
+test("Electrifying only spends money when dry_run is false", () => {
+  const bridge = readFileSync(join(gameDir, "bridge.nut"), "utf8");
+  const control = readFileSync(join(gameDir, "rail_control.nut"), "utf8");
+  assert.ok(bridge.includes('payload.command == "electrify_rail"'));
+  assert.match(control, /if \(!request\.dry_run\) \{\s+if \(!D4_EnsureCompanyFunds\(company_id, cost\)\)[\s\S]*?GSRail\.ConvertRailType\(start, end, target\)/);
+});
+
+test("Town commands are routed and only build when dry_run is false", () => {
+  const bridge = readFileSync(join(gameDir, "bridge.nut"), "utf8");
+  const town = readFileSync(join(gameDir, "town_build.nut"), "utf8");
+  for (const command of ["build_airport", "build_road_stop", "plant_trees", "level_land"]) assert.ok(bridge.includes(`payload.command == "${command}"`));
+  assert.equal(town.match(/if \(request\.dry_run\) return/g)?.length, 3);
+  assert.match(town, /if \(!request\.dry_run\) \{\s+local account = GSAccounting\(\);\s+foreach \(tile in bare\)/);
+});
+
+test("Stations are only removed when no vehicle uses them", () => {
+  const bridge = readFileSync(join(gameDir, "bridge.nut"), "utf8");
+  const admin = readFileSync(join(gameDir, "station_admin.nut"), "utf8");
+  for (const command of ["replace_order_station", "remove_station", "set_full_load"]) assert.ok(bridge.includes(`payload.command == "${command}"`));
+  assert.ok(admin.indexOf('"station_in_use"') < admin.indexOf("RemoveRailStationTileRectangle"));
+  assert.match(admin, /types\.len\(\) != 1/);
+  assert.doesNotMatch(admin, /DemolishTile/);
 });
