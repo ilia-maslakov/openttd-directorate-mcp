@@ -6,7 +6,7 @@ D4_LAY_MAX_STEPS <- 64;
 D4_STATION_MAX_PLATFORMS <- 4;
 
 function D4_BuildFreeStation(company_id, params) {
-	local request = D4_ParseRailRequest(company_id, params, { x = "integer", y = "integer", axis = "string", platforms = "integer", platform_length = "integer", join_station_id = "integer", dry_run = "bool" });
+	local request = D4_ParseRailRequest(company_id, params, { x = "integer", y = "integer", axis = "string", platforms = "integer", platform_length = "integer", join_station_id = "integer", rail_type = "integer", dry_run = "bool" });
 	if (!request.ok) return request;
 	foreach (key in ["x", "y", "axis", "platforms", "platform_length"]) if (!D4_Has(params, key)) return D4_TruckFail("missing_field", key);
 	if (params.axis != "x" && params.axis != "y") return D4_TruckFail("invalid_axis", "x or y");
@@ -16,7 +16,7 @@ function D4_BuildFreeStation(company_id, params) {
 	if (!D4_IsPointOnMap(point)) return D4_TruckFail("out_of_map", "");
 	local mode = GSCompanyMode(company_id);
 	if (!GSCompanyMode.IsValid()) return D4_TruckFail("invalid_company", company_id.tostring());
-	if (!D4_SelectRailType()) return D4_TruckFail("rail_type_unavailable", "");
+	if (!D4_SelectTrackType(params)) return D4_TruckFail("rail_type_unavailable", "");
 	local tile = D4_ToTile(point);
 	local axis = params.axis == "x" ? GSRail.RAILTRACK_NE_SW : GSRail.RAILTRACK_NW_SE;
 	if (GSRail.IsRailStationTile(tile) && GSTile.GetOwner(tile) == company_id) {
@@ -86,7 +86,7 @@ function D4_ExpandSteps(start, steps) {
 }
 
 function D4_LayTrack(company_id, params) {
-	local request = D4_ParseRailRequest(company_id, params, { x = "integer", y = "integer", steps = "array", allow_junction = "bool", dry_run = "bool" });
+	local request = D4_ParseRailRequest(company_id, params, { x = "integer", y = "integer", steps = "array", allow_junction = "bool", rail_type = "integer", dry_run = "bool" });
 	if (!request.ok) return request;
 	foreach (key in ["x", "y", "steps"]) if (!D4_Has(params, key)) return D4_TruckFail("missing_field", key);
 	if (params.steps.len() < 1 || params.steps.len() > D4_LAY_MAX_STEPS) return D4_TruckFail("invalid_steps", "1.." + D4_LAY_MAX_STEPS);
@@ -96,7 +96,7 @@ function D4_LayTrack(company_id, params) {
 	if (!path.ok) return D4_TruckFail(path.error.code, path.error.detail);
 	local mode = GSCompanyMode(company_id);
 	if (!GSCompanyMode.IsValid()) return D4_TruckFail("invalid_company", company_id.tostring());
-	if (!D4_SelectRailType()) return D4_TruckFail("rail_type_unavailable", "");
+	if (!D4_SelectTrackType(params)) return D4_TruckFail("rail_type_unavailable", "");
 	local tiles = [];
 	foreach (point in path.points) tiles.append(D4_ToTile(point));
 
@@ -161,9 +161,24 @@ function D4_PlaceSignal(company_id, params) {
 	return { ok = true, payload = { location = point, built = true } };
 }
 
+/* Electric rail suits every train of an ordinary network. Without this choice the newest type
+ * wins, and once monorail appears its track would not join anything already built. A separate
+ * network names its rail_type, a number that list_engines shows for each train engine. */
+function D4_SelectTrackType(params) {
+	if (D4_Has(params, "rail_type")) {
+		if (!GSRail.IsRailTypeAvailable(params.rail_type)) return false;
+		GSRail.SetCurrentRailType(params.rail_type);
+		return GSRail.GetCurrentRailType() == params.rail_type;
+	}
+	local electric = D4_ElectricRailType();
+	if (electric == null) return D4_SelectRailType();
+	GSRail.SetCurrentRailType(electric);
+	return GSRail.GetCurrentRailType() == electric;
+}
+
 /* The fastest bridge of this length; both ends are the ramp tiles, in one row or column. */
 function D4_BuildRailBridge(company_id, params) {
-	local request = D4_ParseRailRequest(company_id, params, { x0 = "integer", y0 = "integer", x1 = "integer", y1 = "integer", dry_run = "bool" });
+	local request = D4_ParseRailRequest(company_id, params, { x0 = "integer", y0 = "integer", x1 = "integer", y1 = "integer", rail_type = "integer", dry_run = "bool" });
 	if (!request.ok) return request;
 	foreach (key in ["x0", "y0", "x1", "y1"]) if (!D4_Has(params, key)) return D4_TruckFail("missing_field", key);
 	local first = D4_Point(params.x0, params.y0);
@@ -172,9 +187,7 @@ function D4_BuildRailBridge(company_id, params) {
 	if ((first.x == last.x) == (first.y == last.y)) return D4_TruckFail("invalid_bridge", "both ends must be in one row or column");
 	local mode = GSCompanyMode(company_id);
 	if (!GSCompanyMode.IsValid()) return D4_TruckFail("invalid_company", company_id.tostring());
-	local rail_type = D4_ElectricRailType();
-	if (rail_type == null) rail_type = GSRailTypeList().Begin();
-	GSRail.SetCurrentRailType(rail_type);
+	if (!D4_SelectTrackType(params)) return D4_TruckFail("rail_type_unavailable", "");
 	local length = abs(first.x - last.x) + abs(first.y - last.y) + 1;
 	local bridges = GSBridgeList_Length(length);
 	local best = null;

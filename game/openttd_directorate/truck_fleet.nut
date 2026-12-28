@@ -201,6 +201,15 @@ function D4_GroupVehicleIds(group_id) {
 	return out;
 }
 
+/* A stop joined to a train station also hands out what the platforms collect. */
+function D4_RailPartSuppliesCargo(station_id, cargo) {
+	if (!GSStation.HasStationType(station_id, GSStation.STATION_TRAIN)) return false;
+	local radius = GSStation.GetCoverageRadius(GSStation.STATION_TRAIN);
+	local tiles = GSTileList_StationType(station_id, GSStation.STATION_TRAIN);
+	for (local t = tiles.Begin(); !tiles.IsEnd(); t = tiles.Next()) if (GSTile.GetCargoProduction(t, cargo, 1, 1, radius) > 0) return true;
+	return false;
+}
+
 /* Pick the one station that fits, honouring an explicit id; never guess between several. */
 function D4_PickTruckStation(stations, requested_id, role, cargo, excluded_id) {
 	local matches = [];
@@ -208,7 +217,7 @@ function D4_PickTruckStation(stations, requested_id, role, cargo, excluded_id) {
 	foreach (station in stations) {
 		if (requested_id != null && station.station_id != requested_id) continue;
 		if (requested_id == null && station.station_id == excluded_id) continue;
-		local fits = role == "source" ? D4_StationSuppliesCargo(station.tiles, cargo) : D4_StationAcceptsCargo(station.station_id, cargo);
+		local fits = role == "source" ? (D4_StationSuppliesCargo(station.tiles, cargo) || (requested_id != null && D4_RailPartSuppliesCargo(requested_id, cargo))) : D4_StationAcceptsCargo(station.station_id, cargo);
 		if (requested_id != null && !fits) return D4_TruckFail(role == "source" ? "station_does_not_supply_cargo" : "station_does_not_accept_cargo", requested_id.tostring());
 		if (!fits) continue;
 		matches.append(station);

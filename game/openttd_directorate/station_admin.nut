@@ -76,16 +76,25 @@ function D4_ReplaceOrderStation(company_id, params) {
 
 /* Removes a whole station of one kind. Refused while any vehicle still has it in its orders. */
 function D4_RemoveStation(company_id, params) {
-	local request = D4_ParseRailRequest(company_id, params, { station_id = "integer", dry_run = "bool" });
+	local request = D4_ParseRailRequest(company_id, params, { station_id = "integer", airport_only = "bool", dry_run = "bool" });
 	if (!request.ok) return request;
 	if (!D4_Has(params, "station_id")) return D4_TruckFail("missing_field", "station_id");
 	local mode = GSCompanyMode(company_id);
 	if (!GSCompanyMode.IsValid()) return D4_TruckFail("invalid_company", company_id.tostring());
 	local id = params.station_id;
 	if (!GSStation.IsValidStation(id) || GSStation.GetOwner(id) != company_id) return D4_TruckFail("station_not_found", id.tostring());
+	local airport_only = D4_Has(params, "airport_only") && params.airport_only;
 	local types = D4_StationTypes(id);
+	if (airport_only) {
+		if (D4_StationTilesOfType(id, GSStation.STATION_AIRPORT).len() == 0) return D4_TruckFail("no_airport_here", id.tostring());
+		types = [GSStation.STATION_AIRPORT];
+	}
 	if (types.len() != 1) return D4_TruckFail("mixed_station", types.len().tostring());
 	local users = GSVehicleList_Station(id);
+	if (airport_only) {
+		users.Valuate(GSVehicle.GetVehicleType);
+		users.KeepValue(GSVehicle.VT_AIR);
+	}
 	if (!users.IsEmpty()) {
 		local names = [];
 		for (local v = users.Begin(); !users.IsEnd() && names.len() < 16; v = users.Next()) names.append({ vehicle_id = v, name = GSVehicle.GetName(v) });

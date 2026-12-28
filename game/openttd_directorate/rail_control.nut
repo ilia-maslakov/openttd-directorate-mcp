@@ -1,5 +1,7 @@
 /* Small manual interventions on the company's own railway: one track tile, one train. */
 
+D4_TRAIN_MAX_STOPS <- 32;
+
 /* Removes the rail on one tile, or a single piece of it. Stations, depots, bridges,
  * tunnels and road crossings are refused. */
 function D4_RemoveTrack(company_id, params) {
@@ -43,6 +45,7 @@ function D4_ReverseTrain(company_id, params) {
 	if (!GSCompanyMode.IsValid()) return D4_TruckFail("invalid_company", company_id.tostring());
 	local train = D4_OwnTrain(company_id, params);
 	if (!train.ok) return train;
+	if (D4_Has(params, "dry_run") && params.dry_run) return { ok = true, payload = { vehicle_id = train.vehicle_id, name = GSVehicle.GetName(train.vehicle_id), reversed = false } };
 	if (!GSVehicle.ReverseVehicle(train.vehicle_id)) return D4_TruckFail("reverse_failed", GSError.GetLastErrorString());
 	return { ok = true, payload = { vehicle_id = train.vehicle_id, name = GSVehicle.GetName(train.vehicle_id), location = D4_FromTile(GSVehicle.GetLocation(train.vehicle_id)) } };
 }
@@ -201,6 +204,27 @@ function D4_ReplaceEngine(company_id, params) {
 	return { ok = true, payload = result };
 }
 
+/* Calls in vehicles that are past their maximum age. In the depot the company's autorenew
+ * replaces them with a new one of the same model; without autorenew they are only serviced. */
+function D4_ServiceOldVehicles(company_id, params) {
+	local request = D4_ParseRailRequest(company_id, params, { vehicle_type = "string", dry_run = "bool" });
+	if (!request.ok) return request;
+	local type = D4_ParseVehicleType(params);
+	if (type == null) return D4_TruckFail("invalid_vehicle_type", "train, road, aircraft, or ship");
+	local mode = GSCompanyMode(company_id);
+	if (!GSCompanyMode.IsValid()) return D4_TruckFail("invalid_company", company_id.tostring());
+	local ids = [];
+	local vehicles = GSVehicleList();
+	for (local v = vehicles.Begin(); !vehicles.IsEnd(); v = vehicles.Next()) if (GSVehicle.GetVehicleType(v) == type && GSVehicle.IsPrimaryVehicle(v) && GSVehicle.GetAgeLeft(v) < 0) ids.append(v);
+	local result = { vehicle_ids = ids, autorenew = GSCompany.GetAutoRenewStatus(company_id), sent = [], not_sent = [] };
+	if (request.dry_run) return { ok = true, payload = result };
+	foreach (v in ids) {
+		if (GSVehicle.IsInDepot(v) || GSOrder.IsGotoDepotOrder(v, GSOrder.ORDER_CURRENT) || GSVehicle.SendVehicleToDepotForServicing(v)) result.sent.append(v);
+		else result.not_sent.append({ vehicle_id = v, reason = GSError.GetLastErrorString() });
+	}
+	return { ok = true, payload = result };
+}
+
 /* Gives a train a fresh pair of orders, for example after its station was removed: full
  * load at the source, unload at the destination. Vehicles sharing the orders follow. */
 function D4_SetTrainRoute(company_id, params) {
@@ -247,6 +271,41 @@ function D4_SetTrainRoute(company_id, params) {
 	}
 	for (local i = 0; i < old; i++) if (!GSOrder.RemoveOrder(v, 0)) return D4_TruckFail("order_remove_failed", GSError.GetLastErrorString());
 	GSOrder.SkipToOrder(v, load > 0 ? 1 : 0);
+	payload.changed = true;
+	return { ok = true, payload = payload };
+}
+
+/* Orders to call at each listed station in turn, both loading and unloading there. It suits a
+ * loop line, where trains run on round the ring and do not turn back. */
+function D4_SetTrainStops(company_id, params) {
+	local request = D4_ParseRailRequest(company_id, params, { vehicle_id = "integer", station_ids = "array", dry_run = "bool" });
+	if (!request.ok) return request;
+	if (!D4_Has(params, "station_ids")) return D4_TruckFail("missing_field", "station_ids");
+	if (params.station_ids.len() < 2 || params.station_ids.len() > D4_TRAIN_MAX_STOPS) return D4_TruckFail("invalid_station_ids", "2.." + D4_TRAIN_MAX_STOPS);
+	local mode = GSCompanyMode(company_id);
+	if (!GSCompanyMode.IsValid()) return D4_TruckFail("invalid_company", company_id.tostring());
+	local train = D4_OwnTrain(company_id, params);
+	if (!train.ok) return train;
+	local v = train.vehicle_id;
+	local rail_type = GSRail.GetRailType(GSVehicle.GetLocation(v));
+	local tiles = [];
+	foreach (id in params.station_ids) {
+		if (typeof id != "integer" || !GSStation.IsValidStation(id) || GSStation.GetOwner(id) != company_id) return D4_TruckFail("station_not_found", id == null ? "" : id.tostring());
+		local stop = null;
+		foreach (tile in D4_StationTilesOfType(id, GSStation.STATION_TRAIN)) if (stop == null && GSRail.TrainCanRunOnRail(rail_type, GSRail.GetRailType(tile))) stop = tile;
+		if (stop == null) return D4_TruckFail("wrong_station_type", id.tostring());
+		tiles.append(stop);
+	}
+	local payload = { vehicle_id = v, name = GSVehicle.GetName(v), stops = tiles.len(), changed = false };
+	if (request.dry_run) return { ok = true, payload = payload };
+	local old = GSOrder.GetOrderCount(v);
+	/* The new orders go in first, so a refusal leaves the old ones as they were. */
+	foreach (tile in tiles) if (!GSOrder.AppendOrder(v, tile, GSOrder.OF_NON_STOP_INTERMEDIATE)) {
+		local reason = GSError.GetLastErrorString();
+		while (GSOrder.GetOrderCount(v) > old) if (!GSOrder.RemoveOrder(v, old)) break;
+		return D4_TruckFail("append_order_failed", reason);
+	}
+	for (local i = 0; i < old; i++) if (!GSOrder.RemoveOrder(v, 0)) return D4_TruckFail("order_remove_failed", GSError.GetLastErrorString());
 	payload.changed = true;
 	return { ok = true, payload = payload };
 }

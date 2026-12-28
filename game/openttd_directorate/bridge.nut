@@ -185,11 +185,13 @@ class DirectorateM4Bridge {
 			if (payload.command == "place_signal") return D4_PlaceSignal(payload.company_id, payload.params);
 			return payload.command == "build_station" ? D4_BuildFreeStation(payload.company_id, payload.params) : D4_LayTrack(payload.company_id, payload.params);
 		}
-		if (payload.command == "set_train_route" || payload.command == "sell_train") {
+		if (payload.command == "set_train_route" || payload.command == "set_train_stops" || payload.command == "sell_train") {
 			if (!("params" in payload) || !D4_IsTable(payload.params)) return { ok = false, error = D4_Error("invalid_rail_request", "") };
+			if (payload.command == "set_train_stops") return D4_SetTrainStops(payload.company_id, payload.params);
 			return payload.command == "sell_train" ? D4_SellTrain(payload.company_id, payload.params) : D4_SetTrainRoute(payload.company_id, payload.params);
 		}
 		if (payload.command == "list_engines") return D4_ListEngines(payload.company_id, D4_Has(payload, "params") && D4_IsTable(payload.params) ? payload.params : {});
+		if (payload.command == "service_old_vehicles") return D4_ServiceOldVehicles(payload.company_id, D4_Has(payload, "params") && D4_IsTable(payload.params) ? payload.params : {});
 		if (payload.command == "replace_engine") {
 			if (!("params" in payload) || !D4_IsTable(payload.params)) return { ok = false, error = D4_Error("invalid_replace_request", "") };
 			return D4_ReplaceEngine(payload.company_id, payload.params);
@@ -224,9 +226,11 @@ class DirectorateM4Bridge {
 			return payload.command == "build_ship_depot" ? D4_BuildShipDepot(payload.company_id, payload.params) : D4_LaunchShips(payload.company_id, payload.params);
 		}
 		if (payload.command == "ship_status") return D4_TruckStatus(payload.company_id, D4_Has(payload, "params") && D4_IsTable(payload.params) ? payload.params : {}, GSVehicle.VT_WATER);
-		if (payload.command == "build_airport" || payload.command == "build_road_stop" || payload.command == "plant_trees" || payload.command == "level_land") {
+		if (payload.command == "build_airport" || payload.command == "upgrade_airport" || payload.command == "demolish_houses" || payload.command == "build_road_stop" || payload.command == "plant_trees" || payload.command == "level_land") {
 			if (!("params" in payload) || !D4_IsTable(payload.params)) return { ok = false, error = D4_Error("invalid_town_request", "") };
 			if (payload.command == "build_airport") return D4_BuildAirport(payload.company_id, payload.params);
+			if (payload.command == "demolish_houses") return D4_DemolishHouses(payload.company_id, payload.params);
+			if (payload.command == "upgrade_airport") return D4_UpgradeAirport(payload.company_id, payload.params);
 			if (payload.command == "build_road_stop") return D4_BuildRoadStop(payload.company_id, payload.params);
 			return payload.command == "plant_trees" ? D4_PlantTrees(payload.company_id, payload.params) : D4_LevelLand(payload.company_id, payload.params);
 		}

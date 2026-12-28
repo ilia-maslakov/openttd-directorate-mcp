@@ -432,7 +432,7 @@ test("Rail commands on player-built track default to a dry run and never touch t
   const main = readFileSync(join(gameDir, "main.nut"), "utf8");
   const rail = readFileSync(join(gameDir, "rail_fleet.nut"), "utf8");
   assert.match(main, /require\("rail_fleet\.nut"\)/);
-  for (const command of ["build_station_on_track", "build_depot_on_track", "launch_train", "protect_line", "build_station", "lay_track", "place_signal", "remove_track", "reverse_train", "skip_train_order", "add_wagons", "list_engines", "replace_engine", "set_train_route", "sell_train", "train_status"]) assert.ok(bridge.includes(`payload.command == "${command}"`));
+  for (const command of ["build_station_on_track", "build_depot_on_track", "launch_train", "protect_line", "build_station", "lay_track", "place_signal", "remove_track", "reverse_train", "skip_train_order", "add_wagons", "list_engines", "replace_engine", "service_old_vehicles", "set_train_route", "set_train_stops", "sell_train", "train_status"]) assert.ok(bridge.includes(`payload.command == "${command}"`));
   assert.match(rail, /dry_run = !D4_Has\(params, "dry_run"\) \|\| params\.dry_run/);
   assert.equal(rail.match(/if \(request\.dry_run\) return/g)?.length, 4);
   assert.match(rail, /if \(turn == -before\) continue;/);
@@ -454,12 +454,30 @@ test("Electrifying only spends money when dry_run is false", () => {
   assert.match(control, /if \(!request\.dry_run\) \{\s+if \(!D4_EnsureCompanyFunds\(company_id, cost\)\)[\s\S]*?GSRail\.ConvertRailType\(start, end, target\)/);
 });
 
+test("New track is electric rail unless the call names another rail type", () => {
+  const build = readFileSync(join(gameDir, "rail_build.nut"), "utf8");
+  assert.equal(build.match(/if \(!D4_SelectTrackType\(params\)\) return/g)?.length, 3);
+  assert.equal(build.match(/rail_type = "integer"/g)?.length, 3);
+  assert.match(build, /if \(!GSRail\.IsRailTypeAvailable\(params\.rail_type\)\) return false;/);
+  assert.match(build, /if \(electric == null\) return D4_SelectRailType\(\);/);
+});
+
 test("Town commands are routed and only build when dry_run is false", () => {
   const bridge = readFileSync(join(gameDir, "bridge.nut"), "utf8");
   const town = readFileSync(join(gameDir, "town_build.nut"), "utf8");
-  for (const command of ["build_airport", "build_road_stop", "plant_trees", "level_land"]) assert.ok(bridge.includes(`payload.command == "${command}"`));
-  assert.equal(town.match(/if \(request\.dry_run\) return/g)?.length, 3);
+  for (const command of ["build_airport", "upgrade_airport", "demolish_houses", "build_road_stop", "plant_trees", "level_land"]) assert.ok(bridge.includes(`payload.command == "${command}"`));
+  assert.equal(town.match(/if \(request\.dry_run\) return/g)?.length, 5);
   assert.match(town, /if \(!request\.dry_run\) \{\s+local account = GSAccounting\(\);\s+foreach \(tile in bare\)/);
+});
+
+test("A truck stop joined to a train station can load what the platforms collect", () => {
+  const trucks = readFileSync(join(gameDir, "truck_fleet.nut"), "utf8");
+  assert.match(trucks, /requested_id != null && D4_RailPartSuppliesCargo\(requested_id, cargo\)/);
+});
+
+test("Platforms of another network at the same station do not rule out an engine", () => {
+  const fleet = readFileSync(join(gameDir, "rail_fleet.nut"), "utf8");
+  assert.match(fleet, /if \(own && !GSRail\.TrainCanRunOnRail\(rail_type, type\)\) continue;/);
 });
 
 test("Stations are only removed when no vehicle uses them", () => {
@@ -469,4 +487,5 @@ test("Stations are only removed when no vehicle uses them", () => {
   assert.ok(admin.indexOf('"station_in_use"') < admin.indexOf("RemoveRailStationTileRectangle"));
   assert.match(admin, /types\.len\(\) != 1/);
   assert.doesNotMatch(admin, /DemolishTile/);
+  assert.match(admin, /if \(airport_only\) \{\s+users\.Valuate\(GSVehicle\.GetVehicleType\);\s+users\.KeepValue\(GSVehicle\.VT_AIR\);/);
 });

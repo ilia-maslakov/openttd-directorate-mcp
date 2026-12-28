@@ -480,7 +480,16 @@ function D4_LaunchTrain(company_id, params) {
 	local wagon_cost = GSEngine.GetPrice(wagon) * estimate;
 	/* An electric engine must have power at both stations, not only in the depot. */
 	local route_types = [rail_type];
-	foreach (tiles in [source.tiles, destination.tiles]) foreach (tile in tiles) if (!D4_ListHas(route_types, GSRail.GetRailType(tile))) route_types.append(GSRail.GetRailType(tile));
+	foreach (tiles in [source.tiles, destination.tiles]) {
+		/* A station may also hold platforms of another network, such as maglev beside electric rail. */
+		local own = false;
+		foreach (tile in tiles) if (GSRail.GetRailType(tile) == rail_type) own = true;
+		foreach (tile in tiles) {
+			local type = GSRail.GetRailType(tile);
+			if (own && !GSRail.TrainCanRunOnRail(rail_type, type)) continue;
+			if (!D4_ListHas(route_types, type)) route_types.append(type);
+		}
+	}
 	local engine = D4_FindTrainEngine(cargo, route_types, funds - wagon_cost);
 	if (engine == null) return D4_TruckFail("no_affordable_engine", (funds - wagon_cost).tostring());
 	local cost = GSEngine.GetPrice(engine) + wagon_cost;

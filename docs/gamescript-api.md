@@ -66,11 +66,13 @@ Also called through `execute`. The player lays the track; these add stations, a 
 - `train_status` `{ launch_id? }`: same report as `truck_status`.
 
 - `remove_track` `{ x, y, track?, dry_run? }`: removes the company's plain rail on one tile, or only the piece given by its `GSRail.RailTrack` value. Stations, depots, bridges, tunnels, and road crossings are refused. Only checks unless `dry_run` is `false`.
-- `reverse_train` and `skip_train_order` `{ vehicle_id }`: turn a train around, or send it on to its next order.
-- `build_station` `{ x, y, axis, platforms, platform_length, join_station_id?, dry_run? }`: a new rail station on free land, or more platforms for the station in `join_station_id`. `x`, `y` is its corner with the lowest coordinates; `axis` is `x` or `y`. Reports the cargo it would supply and accept.
-- `lay_track` `{ x, y, steps, allow_junction?, dry_run? }`: lays track along moves such as `[["y+", 13], ["x-y+", 54]]`; a two-part move alternates and gives diagonal track. The first and last tile only set the direction. Moves that would make a 90-degree turn are refused, and so is touching existing track unless `allow_junction` is `true`. If a tile fails while building, the track laid by the call is removed again.
+- `reverse_train` `{ vehicle_id, dry_run? }` and `skip_train_order` `{ vehicle_id }`: turn a train around, or send it on to its next order.
+- `build_station` `{ x, y, axis, platforms, platform_length, join_station_id?, rail_type?, dry_run? }`: a new rail station on free land, or more platforms for the station in `join_station_id`. `x`, `y` is its corner with the lowest coordinates; `axis` is `x` or `y`. Reports the cargo it would supply and accept.
+- `lay_track` `{ x, y, steps, allow_junction?, rail_type?, dry_run? }`: lays track along moves such as `[["y+", 13], ["x-y+", 54]]`; a two-part move alternates and gives diagonal track. The first and last tile only set the direction. Moves that would make a 90-degree turn are refused, and so is touching existing track unless `allow_junction` is `true`. If a tile fails while building, the track laid by the call is removed again.
 - `set_train_route` `{ vehicle_id, source_station_id, destination_station_id, dry_run? }`: replaces all orders of a train by a full load at the source and an unload at the destination, for example after a station was removed.
 - `sell_train` `{ vehicle_id, dry_run? }`: call it until it answers `sold`. The first call sends the train to a depot (`going_to_depot`) or stops it there (`stopped_in_depot`).
+- `service_old_vehicles` `{ vehicle_type?, dry_run? }`: calls in the vehicles past their maximum age, so that the company's autorenew replaces them in the depot.
+- `set_train_stops` `{ vehicle_id, station_ids, dry_run? }`: replaces all orders of a train by a call at each of 2 to 32 stations in turn.
 - `list_engines` `{ vehicle_type? }` and `replace_engine` `{ vehicle_type?, from_engine, to_engine, send_to_depot?, dry_run? }`: `vehicle_type` is `train` (default), `road`, `aircraft`, or `ship`. Turns on autoreplace for one model; each vehicle is swapped when it visits a depot. Vehicles other than trains are sent there at once unless `send_to_depot` is `false`; `not_sent` lists those that found none.
 - `add_wagons` `{ vehicle_id, cargo_label, wagons }`: call it twice. The first call sends the train to a depot (`going_to_depot`); once it has stopped there, the second buys the wagons and starts it again. Refused if the route does not supply and accept the cargo or the platforms are too short.
 - `place_signal` `{ x, y, from_x, from_y, one_way?, dry_run? }`: one path signal for trains arriving from the neighbouring tile, for example at the exits of a passing loop.
@@ -86,9 +88,11 @@ The connection check ignores signals. `launch_train` refuses with `shared_track`
 - `launch_aircraft` `{ launch_id, count, source_station_id, destination_station_id, dry_run? }`: buys the best passenger plane both airports can take and flies it between them. Only checks unless `dry_run` is `false`; `launch_id` is idempotent.
 - `aircraft_status` `{ launch_id? }`: same report as `truck_status`.
 - `list_docks`: company docks and ship depots, and industries with a dock of their own such as oil rigs.
-- `build_airport` `{ x, y, dry_run? }`: builds the large airport, or the small one if that is all there is, with its northern corner on this tile.
+- `build_airport` `{ x, y, airport_type?, dry_run? }`: builds the named type (as for `upgrade_airport`), or by default the large airport, or the small one if that is all there is, with its northern corner on this tile.
 - `build_road_stop` `{ x, y, axis, stop_type, join_station_id?, dry_run? }`: a drive-through `bus` or `truck` stop on a straight road tile; `axis` is the direction of the road, `x` or `y`.
 - `plant_trees` `{ x0, y0, x1, y1, dry_run? }`: one tree on each bare tile of the area, which is what improves a town's opinion. At most 1200 tiles and 250 trees a call.
+- `upgrade_airport` `{ station_id, airport_type, x?, y?, dry_run? }`: replaces the airport with a `metropolitan` (6×6), `international` (7×7) or `intercontinental` (9×11) one. The station and the orders of its planes stay; the old airport returns if the new one cannot be built.
+- `demolish_houses` `{ x0, y0, x1, y1, dry_run? }`: takes down the houses inside the area; refused for more than two house tiles.
 - `level_land` `{ x0, y0, x1, y1, dry_run? }`: brings the area to the height of the first corner, as dragging the level tool does. At most 400 tiles.
 
 These four only check unless `dry_run` is `false`, and the first three report the nearest town's rating.
@@ -101,8 +105,9 @@ These four only check unless `dry_run` is `false`, and the first three report th
 Both only check unless `dry_run` is `false`.
 
 - `replace_order_station` `{ vehicle_id, from_station_id, to_station_id, dry_run? }`: swaps a station in the orders of a vehicle and every vehicle sharing them. The new station must be of the right kind, connected to the rest of the route, and accept the cargo where the order unloads.
-- `remove_station` `{ station_id, dry_run? }`: removes a station of a single kind. Refused with `station_in_use` while any vehicle has it in its orders, and for stations that combine several kinds.
-- `build_rail_bridge` `{ x0, y0, x1, y1, dry_run? }`: the fastest rail bridge between two ramp tiles in one row or column, on electric rail where there is any. Connect it with `lay_track`, which takes a ramp as its first or last tile.
+- `remove_station` `{ station_id, airport_only?, dry_run? }`: removes a station of a single kind. Refused with `station_in_use` while any vehicle has it in its orders, and for stations that combine several kinds. With `airport_only: true` only the airport goes, once no plane has the station in its orders.
+- `rail_type` in `lay_track`, `build_station`, and `build_rail_bridge` is a rail type number and is meant for a separate network such as maglev. The default is electric rail.
+- `build_rail_bridge` `{ x0, y0, x1, y1, rail_type?, dry_run? }`: the fastest rail bridge between two ramp tiles in one row or column, on electric rail where there is any. Connect it with `lay_track`, which takes a ramp as its first or last tile.
 - `launch_train` also takes `via_station_id`: the train then stops there on the way out and back. Passenger and mail trains load at every stop and never wait for a full load.
 - `electrify_rail` `{ dry_run? }`: converts all of the company's ordinary rail, depots, and platforms to electric rail; other trains keep running on it. Only reports the cost unless `dry_run` is `false`.
 - `set_full_load` `{ vehicle_id, station_id, full_load, load_at_destination? }`: whether the vehicle and all sharing its orders wait for a full load there. Turn it off where waiting vehicles block a stop that others need for unloading. `load_at_destination: true` also lets a vehicle load at a station where it so far only unloads.
