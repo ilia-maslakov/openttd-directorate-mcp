@@ -489,3 +489,50 @@ test("Stations are only removed when no vehicle uses them", () => {
   assert.doesNotMatch(admin, /DemolishTile/);
   assert.match(admin, /if \(airport_only\) \{\s+users\.Valuate\(GSVehicle\.GetVehicleType\);\s+users\.KeepValue\(GSVehicle\.VT_AIR\);/);
 });
+
+test("Road, fleet, and route commands are routed to functions that exist", () => {
+  const bridge = readFileSync(join(gameDir, "bridge.nut"), "utf8");
+  const main = readFileSync(join(gameDir, "main.nut"), "utf8");
+  const files = ["road_build.nut", "fleet_admin.nut", "fleet_report.nut", "route_finder.nut"];
+  for (const file of files) assert.ok(main.includes(`require("${file}");`));
+  const code = files.map((file) => readFileSync(join(gameDir, file), "utf8")).join("\n");
+  const table = bridge.slice(bridge.indexOf("local fleet_commands = {"));
+  for (const command of ["build_road", "build_road_route", "build_road_bridge", "build_road_depot", "build_tunnel", "clone_vehicle", "sell_vehicle", "send_to_depot", "start_vehicles", "rank_vehicles", "rank_routes", "find_routes", "estimate_route"]) {
+    const target = new RegExp(`\\b${command} = (D4_\\w+),`).exec(table)?.[1];
+    assert.ok(target, command);
+    assert.ok(code.includes(`function ${target}(company_id, params)`), target);
+  }
+});
+
+test("Building roads and buying copies wait for dry_run to be false", () => {
+  const road = readFileSync(join(gameDir, "road_build.nut"), "utf8");
+  const fleet = readFileSync(join(gameDir, "fleet_admin.nut"), "utf8");
+  assert.equal(road.match(/if \((request\.)?dry_run\) return/g)?.length, 4);
+  const clone = fleet.slice(fleet.indexOf("function D4_CloneVehicles"));
+  assert.ok(clone.indexOf("replayed = true") < clone.indexOf("GSTestMode()"));
+  assert.ok(clone.indexOf("if (request.dry_run) return") < clone.indexOf("GSGroup.CreateGroup"));
+});
+
+test("A vehicle called in for a service can still be stopped for sale", () => {
+  const fleet = readFileSync(join(gameDir, "fleet_admin.nut"), "utf8");
+  const control = readFileSync(join(gameDir, "rail_control.nut"), "utf8");
+  assert.match(fleet, /GSOrder\.OF_STOP_IN_DEPOT\) != 0;\s+if \(waits == stop\) return true;/);
+  assert.match(control.slice(control.indexOf("function D4_SellTrain")), /D4_HeadForDepot\(v, true\)/);
+});
+
+test("Reports and estimates never change the game", () => {
+  for (const file of ["fleet_report.nut", "route_finder.nut"]) {
+    const source = readFileSync(join(gameDir, file), "utf8");
+    assert.doesNotMatch(source, /\.(Build|Remove|Sell|Clone|StartStop|Send|Demolish|SetLoan|Append|SkipTo)\w*\(/);
+  }
+});
+
+test("The scripts keep clear of syntax that the game's Squirrel reads differently", () => {
+  for (const file of readdirSync(gameDir).filter((name) => name.endsWith(".nut"))) {
+    const source = readFileSync(join(gameDir, file), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/"(\\.|[^"\\])*"/g, '""');
+    assert.doesNotMatch(source, /<=>/, file);
+    assert.doesNotMatch(source, /\blocal (parent|clone|delete|delegate|resume|yield)\b/, file);
+    /* "a = b in c ? d : e" assigns first and tests afterwards. */
+    assert.doesNotMatch(source, /;[^;{}\n]*\b(\w+) = \1 in \w+ \?/, file);
+  }
+});

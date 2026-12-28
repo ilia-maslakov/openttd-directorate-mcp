@@ -327,7 +327,7 @@ function D4_SellTrain(company_id, params) {
 		if (GSVehicle.IsInDepot(v)) {
 			if (!GSVehicle.StartStopVehicle(v)) return D4_TruckFail("stop_failed", GSError.GetLastErrorString());
 			payload.state = "stopped_in_depot";
-		} else if (!GSOrder.IsGotoDepotOrder(v, GSOrder.ORDER_CURRENT) && !GSVehicle.SendVehicleToDepot(v)) return D4_TruckFail("depot_not_found", GSError.GetLastErrorString());
+		} else if (!D4_HeadForDepot(v, true)) return D4_TruckFail("depot_not_found", GSError.GetLastErrorString());
 		return { ok = true, payload = payload };
 	}
 	if (!GSVehicle.SellWagonChain(v, 0)) return D4_TruckFail("sell_failed", GSError.GetLastErrorString());

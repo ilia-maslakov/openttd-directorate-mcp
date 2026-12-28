@@ -240,6 +240,22 @@ class DirectorateM4Bridge {
 		}
 		if (payload.command == "electrify_rail") return D4_ElectrifyRail(payload.company_id, D4_Has(payload, "params") && D4_IsTable(payload.params) ? payload.params : {});
 		if (payload.command == "list_subsidies") return D4_ListSubsidies();
+		local fleet_commands = {
+			build_road = D4_BuildRoad,
+			build_road_route = D4_BuildRoadRoute,
+			build_road_bridge = D4_BuildRoadBridge,
+			build_road_depot = D4_BuildRoadDepot,
+			build_tunnel = D4_BuildTunnel,
+			clone_vehicle = D4_CloneVehicles,
+			sell_vehicle = D4_SellVehicle,
+			send_to_depot = D4_SendToDepot,
+			start_vehicles = D4_StartVehicles,
+			rank_vehicles = D4_RankVehicles,
+			rank_routes = D4_RankRoutes,
+			find_routes = D4_FindRoutes,
+			estimate_route = D4_EstimateRouteCommand,
+		};
+		if (payload.command in fleet_commands) return fleet_commands[payload.command](payload.company_id, D4_Has(payload, "params") && D4_IsTable(payload.params) ? payload.params : {});
 		return { ok = false, error = D4_Error("unknown_command", payload.command) };
 	}
 

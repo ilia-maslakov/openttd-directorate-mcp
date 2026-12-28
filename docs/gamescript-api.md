@@ -111,3 +111,33 @@ Both only check unless `dry_run` is `false`.
 - `launch_train` also takes `via_station_id`: the train then stops there on the way out and back. Passenger and mail trains load at every stop and never wait for a full load.
 - `electrify_rail` `{ dry_run? }`: converts all of the company's ordinary rail, depots, and platforms to electric rail; other trains keep running on it. Only reports the cost unless `dry_run` is `false`.
 - `set_full_load` `{ vehicle_id, station_id, full_load, load_at_destination? }`: whether the vehicle and all sharing its orders wait for a full load there. Turn it off where waiting vehicles block a stop that others need for unloading. `load_at_destination: true` also lets a vehicle load at a station where it so far only unloads.
+
+## Roads
+
+All only check unless `dry_run` is `false`. A finished stretch stays when a later one fails, so the same call can be repeated.
+
+- `build_road` `{ x, y, steps, dry_run? }`: a road along moves such as `[["x+", 5], ["y-", 3]]`. `ERR_LAND_SLOPED_WRONG` usually means a turn, or an end, on a slope.
+- `build_road_route` `{ x0, y0, x1, y1, dry_run? }`: finds a road between two tiles and builds what is missing. It prefers existing roads, crosses track only straight, and does not build bridges or tunnels. Reports the `corners`, so check them for a detour before building.
+- `build_road_bridge` `{ x0, y0, x1, y1, dry_run? }`: the fastest road bridge between two ramp tiles in one row or column.
+- `build_road_depot` `{ x, y, front_x, front_y, dry_run? }`: a depot that opens onto the neighbouring road tile.
+- `build_tunnel` `{ x, y, transport, rail_type?, dry_run? }`: a `road` or `rail` tunnel from a tile that slopes straight up into a hill. The game decides where it comes out.
+
+## Vehicles of any kind
+
+All only check unless `dry_run` is `false`.
+
+- `clone_vehicle` `{ launch_id, vehicle_id, count, share_orders?, depot_tile?, dry_run? }`: buys 1-20 copies and starts them. The copies form the group `DRCT <launch_id>`, so repeating a `launch_id` returns them instead of buying again. Without `depot_tile` the nearest depot that reaches the first stop is used; a given one is not checked for a connection.
+- `send_to_depot` `{ vehicle_ids, stop?, dry_run? }`: calls up to 64 vehicles in for a service, or with `stop: true` to wait there.
+- `start_vehicles` `{ vehicle_ids, dry_run? }`: starts vehicles that stand still.
+- `sell_vehicle` `{ vehicle_id, dry_run? }`: the first call sends it to a depot, a later one sells it there.
+
+## Reports and estimates
+
+These never change the game.
+
+- `rank_vehicles` `{ vehicle_type?, order?, problems_only?, limit? }`: vehicles by last year's profit, `worst` (default) or `best` first, at least two years old. `problems_only` lists every vehicle with a problem instead: `over_age`, `low_reliability`, `loss_last_year`, `lost_station`, `too_few_stops`, `stopped`, `stopped_in_depot`, `crashed`. `problem_counts` covers the whole fleet.
+- `rank_routes` `{ vehicle_type?, order?, limit? }`: the same for vehicles that serve the same stations, by profit per vehicle.
+- `find_routes` `{ cargo_label?, vehicle_type?, min_distance?, max_distance?, limit? }`: pairs of towns and industries by estimated yearly profit. It does not look at roads, rails, or the stations already there. `vehicle_type` is `road` by default.
+- `estimate_route` `{ cargo_label, distance, monthly_cargo, monthly_back?, vehicle_type? }`: the same estimate for one route.
+
+The estimates are for comparing routes. They assume the best model on sale, trains of 9 wagons, full vehicles, no queues, and a detour of 25 percent on the ground; a new station gets 60 percent of what an industry has left over, or 10 percent of a town.

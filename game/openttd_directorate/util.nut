@@ -226,3 +226,9 @@ function D4_EnsureCompanyFunds(company_id, required) {
 	if (target <= current_loan || !GSCompany.SetLoanAmount(target)) return false;
 	return GSCompany.GetBankBalance(company_id) >= required;
 }
+
+/* For sorting: this Squirrel has no three-way comparison operator. */
+function D4_Compare(a, b) {
+	if (a == b) return 0;
+	return a < b ? -1 : 1;
+}

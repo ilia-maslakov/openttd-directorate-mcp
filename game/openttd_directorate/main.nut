@@ -18,6 +18,10 @@ require("ship_fleet.nut");
 require("station_admin.nut");
 require("town_build.nut");
 require("subsidies.nut");
+require("road_build.nut");
+require("fleet_admin.nut");
+require("fleet_report.nut");
+require("route_finder.nut");
 require("bridge.nut");
 
 class OpenTTDDirectorate extends GSController {
